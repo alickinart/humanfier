@@ -1,103 +1,167 @@
-import Image from "next/image";
+'use client'
+
+import { useState } from 'react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Textarea } from '@/components/ui/textarea'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Button as UIButton } from '@/components/ui/button'
+import { Menu } from 'lucide-react'
+import { supabase } from '@/lib/supabaseClient'
+import { motion } from 'framer-motion'
+import { useI18n } from '@/lib/i18n'
+import { Separator } from '@/components/ui/separator'
+import { toast } from 'sonner'
+import { diff_match_patch } from 'diff-match-patch'
+import { saveAs } from 'file-saver'
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const { t } = useI18n()
+  const [text, setText] = useState('')
+  const [style, setStyle] = useState<'minimal'|'neutral'|'conversational'|'creative'>('neutral')
+  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [showCompare, setShowCompare] = useState(false)
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
+  const onHumanify = async () => {
+    if (!text.trim()) return
+    setLoading(true)
+    try {
+      const res = await fetch('/api/humanify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, style })
+      })
+      const data = await res.json()
+      setResult(data.result)
+      // Save document for authenticated users
+      const { data: userResp } = await supabase.auth.getUser()
+      if (userResp?.user) {
+        await fetch('/api/documents', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            original_text: text,
+            processed_text: data.result,
+            style,
+            language: 'ru',
+            theme: 'light',
+          })
+        })
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="container mx-auto p-6 space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Humanifier</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <UIButton variant="outline" className="gap-2">
+                  <Menu className="h-4 w-4" />
+                  {t.styles[style]}
+                </UIButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onClick={() => setStyle('minimal')}>{t.styles.minimal}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setStyle('neutral')}>{t.styles.neutral}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setStyle('conversational')}>{t.styles.conversational}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setStyle('creative')}>{t.styles.creative}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={t.inputPlaceholder} className="min-h-[200px]" />
+          <div>
+            <input
+              type="file"
+              accept=".txt,.docx,.pdf,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                if (!file) return
+                setUploading(true)
+                try {
+                  const form = new FormData()
+                  form.append('file', file)
+                  const res = await fetch('/api/parse', { method: 'POST', body: form })
+                  const data = await res.json()
+                  if (data?.text) setText(data.text)
+                } finally {
+                  setUploading(false)
+                }
+              }}
             />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+            {uploading && <p className="text-xs text-muted-foreground mt-1">Загрузка и парсинг…</p>}
+          </div>
+          <div className="flex gap-3">
+            <Button onClick={onHumanify} disabled={loading}>
+              {loading ? t.processing : t.humanify}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {result && (
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+          <Card>
+            <CardHeader>
+              <CardTitle>{t.result}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-col gap-3">
+                <div className="flex gap-2">
+                  <UIButton variant="outline" onClick={() => { navigator.clipboard.writeText(result); toast('Скопировано') }}>Копировать</UIButton>
+                  <UIButton variant="outline" onClick={() => setShowCompare((v) => !v)}>{showCompare ? 'Скрыть сравнение' : 'Сравнить версии'}</UIButton>
+                  <UIButton variant="outline" onClick={() => {
+                    const blob = new Blob([result], { type: 'text/plain;charset=utf-8' });
+                    saveAs(blob, 'humanified.txt')
+                  }}>TXT</UIButton>
+                </div>
+                {!showCompare && (
+                  <pre className="whitespace-pre-wrap text-sm">{result}</pre>
+                )}
+                {showCompare && (
+                  <div className="grid md:grid-cols-2 gap-4">
+                    <div>
+                      <h3 className="text-sm font-medium">Исходный</h3>
+                      <Separator className="my-2" />
+                      <pre className="whitespace-pre-wrap text-sm">{text}</pre>
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-medium">Обработанный</h3>
+                      <Separator className="my-2" />
+                      <DiffView original={text} modified={result} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
     </div>
-  );
+  )
+}
+
+function DiffView({ original, modified }: { original: string; modified: string }) {
+  const dmp = new diff_match_patch()
+  const diffs = dmp.diff_main(original, modified)
+  dmp.diff_cleanupSemantic(diffs)
+  return (
+    <div className="prose prose-sm max-w-none">
+      {diffs.map((part, idx) => {
+        const [op, text] = part as unknown as [number, string]
+        if (op === 0) return <span key={idx}>{text}</span>
+        if (op === -1) return <mark key={idx} className="bg-red-200 line-through decoration-2">{text}</mark>
+        return <mark key={idx} className="bg-green-200">{text}</mark>
+      })}
+    </div>
+  )
 }
